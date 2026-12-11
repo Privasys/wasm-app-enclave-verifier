@@ -7,8 +7,8 @@ instance and verifies a *remote* Privasys enclave by performing an
 
 The whole verification pipeline — TLS chain validation, attestation-quote
 parsing, measurement check, ReportData binding, OID extension check, and
-optional cryptographic re-verification through one or more attestation
-servers — runs **inside the local enclave's egress client**.  The guest
+cryptographic re-verification of the quote by the Privasys attestation
+server (plus any the caller adds) — runs **inside the local enclave's egress client**.  The guest
 WASM only assembles the policy and inspects the result.
 
 | Property | Value |
@@ -75,17 +75,18 @@ field as `none` (or an empty list) means "do not check this property".
 | `mr-td` | `option<list<u8>>` | Expected MRTD — 48 bytes, TDX only. |
 | `challenge-nonce` | `option<list<u8>>` | When set, the verifier sends the nonce in TLS extension `0xFFBB` and expects the quote's ReportData to be `SHA-512(SHA-256(pubkey) ‖ nonce)`. When `none`, the deterministic per-TEE binding is reproduced. |
 | `oid-requirements` | `option<list<oid-requirement>>` | X.509 extension OIDs that the leaf cert must carry with the exact bytes given. |
-| `attestation-servers` | `option<list<string>>` | Attestation-server URLs that **all** must confirm the quote. |
+| `attestation-servers` | `option<list<string>>` | Further attestation-server URLs (`https://`) to ask. The Privasys attestation server (`https://as.privasys.org/verify`) is always asked and cannot be removed; **all** listed servers must confirm the quote. |
 | `ca-roots-der` | `option<list<list<u8>>>` | When `some`, **replaces** the Mozilla root bundle — only the supplied DER-encoded roots are trusted. |
 
 ### `verify-result`
 
 | Field | Type | Description |
 |---|---|---|
-| `success` | `bool` | `true` iff every requested check passed. |
+| `success` | `bool` | `true` iff every requested check passed, including confirmation by every attestation server asked. |
 | `error-code` | `option<error-code>` | Failure category — see [error codes](#error-codes). |
 | `error-message` | `option<string>` | Free-form detail from the underlying egress client. |
 | `target-url` | `string` | Echo of `request.url`. |
+| `confirmed-by` | `list<string>` | The attestation servers that confirmed the quote, the Privasys server first. Never empty on success; empty on failure. |
 
 ### Error codes
 

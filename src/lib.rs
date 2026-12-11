@@ -16,6 +16,10 @@ mod bindings;
 use bindings::privasys::enclave_os::https;
 use bindings::{ErrorCode, Guest, VerifyRequest, VerifyResult};
 
+/// The Privasys attestation server. Every verification asks it; a caller
+/// can add servers but never remove this one.
+const PRIVASYS_ATTESTATION_SERVER: &str = "https://as.privasys.org/verify";
+
 struct EnclaveVerifier;
 
 impl Guest for EnclaveVerifier {
@@ -25,6 +29,10 @@ impl Guest for EnclaveVerifier {
         if let Err(err) = validate_url(&target) {
             return fail(target, ErrorCode::InvalidUrl, err);
         }
+        let servers = match attestation_servers(request.attestation_servers.unwrap_or_default()) {
+            Ok(s) => s,
+            Err(err) => return fail(target, ErrorCode::InvalidUrl, err),
+        };
 
         let policy = https::RatlsPolicy {
             tee: match request.tee {
@@ -44,7 +52,7 @@ impl Guest for EnclaveVerifier {
                     value: o.expected_value,
                 })
                 .collect(),
-            attestation_servers: request.attestation_servers.unwrap_or_default(),
+            attestation_servers: servers.clone(),
         };
 
         let req = https::Request {
@@ -56,12 +64,20 @@ impl Guest for EnclaveVerifier {
             ca_roots_der: request.ca_roots_der,
         };
 
+        // The host asks every listed server and fails the handshake unless
+        // all of them confirm, so a successful fetch means each one did.
+        // The list is never empty: an empty list would mean no server
+        // check at all on runtimes that do not add their own.
+        if servers.is_empty() {
+            return fail(target, ErrorCode::Other, "no attestation server to ask".into());
+        }
         match https::fetch(&req) {
             Ok(_) => VerifyResult {
                 success: true,
                 error_code: None,
                 error_message: None,
                 target_url: target,
+                confirmed_by: servers,
             },
             Err(msg) => fail(target, classify(&msg), msg),
         }
@@ -80,12 +96,29 @@ fn validate_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The servers to ask: the Privasys attestation server first, then each
+/// server the caller adds, once each. A caller's server must be https.
+fn attestation_servers(extra: Vec<String>) -> Result<Vec<String>, String> {
+    let mut out = vec![PRIVASYS_ATTESTATION_SERVER.to_string()];
+    for url in extra {
+        let url = url.trim().to_string();
+        if !url.starts_with("https://") {
+            return Err(format!("attestation server {url:?} must start with 'https://'"));
+        }
+        if !out.contains(&url) {
+            out.push(url);
+        }
+    }
+    Ok(out)
+}
+
 fn fail(target_url: String, code: ErrorCode, msg: String) -> VerifyResult {
     VerifyResult {
         success: false,
         error_code: Some(code),
         error_message: Some(msg),
         target_url,
+        confirmed_by: Vec::new(),
     }
 }
 
@@ -119,3 +152,26 @@ fn classify(msg: &str) -> ErrorCode {
 }
 
 bindings::export!(EnclaveVerifier with_types_in bindings);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn privasys_server_is_always_first_and_kept() {
+        assert_eq!(attestation_servers(vec![]).unwrap(), vec![PRIVASYS_ATTESTATION_SERVER]);
+        let got = attestation_servers(vec![
+            "https://as.example.com/verify".into(),
+            PRIVASYS_ATTESTATION_SERVER.into(),
+            " https://as.example.com/verify ".into(),
+        ])
+        .unwrap();
+        assert_eq!(got, vec![PRIVASYS_ATTESTATION_SERVER, "https://as.example.com/verify"]);
+    }
+
+    #[test]
+    fn a_caller_server_must_be_https() {
+        assert!(attestation_servers(vec!["http://as.example.com/verify".into()]).is_err());
+        assert!(attestation_servers(vec!["".into()]).is_err());
+    }
+}

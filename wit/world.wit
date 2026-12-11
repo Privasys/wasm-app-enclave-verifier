@@ -47,7 +47,9 @@ world enclave-verifier {
         tee: option<tee-type>,
         /// X.509 extensions the leaf cert must carry.
         oid-requirements: option<list<oid-requirement>>,
-        /// Attestation-server URLs that must each confirm the quote.
+        /// Further attestation-server URLs that must each confirm the quote.
+        /// The Privasys attestation server is always used and cannot be
+        /// removed; these are added to it.
         attestation-servers: option<list<string>>,
         /// DER-encoded root-CA certificates to trust as the sole chain
         /// anchors.  When `some`, **replaces** the default Mozilla bundle —
@@ -102,6 +104,9 @@ world enclave-verifier {
         error-message: option<string>,
         /// The URL that was verified, echoed back for convenience.
         target-url: string,
+        /// The attestation servers that confirmed the quote: on success,
+        /// every one asked (the Privasys server first). Empty on failure.
+        confirmed-by: list<string>,
     }
 
     /// Verify that the enclave serving `url` produces a valid RA-TLS
