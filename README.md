@@ -86,7 +86,7 @@ field as `none` (or an empty list) means "do not check this property".
 | `error-code` | `option<error-code>` | Failure category — see [error codes](#error-codes). |
 | `error-message` | `option<string>` | Free-form detail from the underlying egress client. |
 | `target-url` | `string` | Echo of `request.url`. |
-| `confirmed-by` | `list<string>` | The attestation servers that confirmed the quote, the Privasys server first. Never empty on success; empty on failure. |
+| `confirmed-by` | `list<string>` | The attestation servers asked, the Privasys server first; on success every one of them had to confirm the quote (the runtime refuses the handshake otherwise). It is derived from that rule, not a per-server verdict. Never empty on success; empty on failure. |
 
 ### Error codes
 
